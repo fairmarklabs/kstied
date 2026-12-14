@@ -1,0 +1,57 @@
+# Runs the tests on Linux, macOS and Windows with Python 3.10 to 3.13, and the demo from the installed package,
+# once with scipy and once without it. It publishes and deploys nothing.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONIOENCODING: utf-8
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    name: tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install the package without scipy
+        run: python -m pip install .
+      # -I keeps the checkout off sys.path, so this runs the installed copy without scipy: comparisons are skipped.
+      - name: The demo without scipy
+        working-directory: ${{ runner.temp }}
+        run: python -I -m kstied.demo
+      - name: Install scipy for the comparisons
+        run: python -m pip install ".[compare]"
+      - name: Show what is installed
+        run: python -m pip list
+      - name: Every test (source tree)
+        run: python -I -m unittest discover -s tests -v
+      # Fails (exit code 1) if kstied differs from full enumeration, from scipy without ties, or exceeds the 5% level.
+      # Timings on shared runners mean little.
+      - name: The demo from the installed package
+        working-directory: ${{ runner.temp }}
+        run: python -I -m kstied.demo
